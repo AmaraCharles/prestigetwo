@@ -64,6 +64,8 @@ Add a /api/health endpoint that returns {ok:true} for the hosting platform's hea
 
 ## Phase 4: Hosting
 
+> **Done on 2026-12-01: deployed to Fly.io** at https://theprestigecrestbank.fly.dev (app `theprestigecrestbank`, region `iad`, 1 GB encrypted volume `bank_data` with daily snapshots). Redeploy after changes with `fly deploy`. Keep it at ONE machine. To use your own domain: `fly certs add www.theprestigecrestbank.com`, add the DNS records it prints, then `fly secrets set CLIENT_URL=https://www.theprestigecrestbank.com APP_URL=https://www.theprestigecrestbank.com`.
+
 This app stores everything in a SQLite file plus an uploads folder, so it needs a **server with a persistent disk**. Vercel, Netlify and other serverless hosts will lose your data. Pick **one** option.
 
 ### Option A: Railway (easiest, about $5–10/month)
