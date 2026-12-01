@@ -6,7 +6,7 @@ import QRCode from 'qrcode';
 import { get, all, insert, update, run, val, tx, paginate, where } from '../db.js';
 import { settings } from '../settings.js';
 import { auth, userNeeds, publicUser, sign, kycDone, moduleOn, rateLimit, revokeSessions } from '../auth.js';
-import { notify, adminAlert } from '../notify.js';
+import { notify, adminAlert, screenInboxEnabled } from '../notify.js';
 import { withOtp, verifyOtp, resendOtp, otpMethods } from '../otp.js';
 import { multipart, saveFile } from '../files.js';
 import { fillForm } from '../forms.js';
@@ -31,6 +31,18 @@ r.get('/me', loose, (req, res) => {
     unread: val('SELECT COUNT(*) FROM user_notifications WHERE user_id = ? AND is_read = 0', u.id),
     referral_link: `${clientUrl(req)}/register?ref=${encodeURIComponent(u.username)}`,
   });
+});
+
+// On-screen inbox (no email configured): this customer's own undelivered messages from the last hour.
+// Reset-password codes are excluded so a reset can never be completed from someone else's screen.
+r.get('/inbox', loose, (req, res) => {
+  if (!screenInboxEnabled()) return res.ok([]);
+  const reset = get("SELECT subject FROM notification_templates WHERE act = 'PASS_RESET_CODE'")?.subject;
+  const rows = all(`SELECT id, created_at, channel, sent_to, subject, message FROM notification_logs
+    WHERE user_id = ? AND status = 'logged' AND id > ? AND created_at >= ? AND (subject IS NULL OR subject != ?)
+    ORDER BY id DESC LIMIT 20`, req.user.id, int(req.query.since), addMinutes(null, -60), reset || '');
+  res.ok(rows.map((m) => ({ id: m.id, at: m.created_at.replace(' ', 'T') + 'Z', channel: m.channel, to: m.sent_to, subject: m.subject,
+    text: String(m.message).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() })));
 });
 
 r.post('/authorization/send', loose, rateLimit(5), (req, res) => {

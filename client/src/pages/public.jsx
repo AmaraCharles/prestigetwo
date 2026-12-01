@@ -365,6 +365,7 @@ export function Register() {
 
 export function Forgot() {
   const { guard = 'user' } = useParams();
+  const { settings } = useApp();
   const [step, setStep] = useState(1);
   const [email, setEmail] = useState('');
   const [token, setToken] = useState('');
@@ -373,6 +374,7 @@ export function Forgot() {
   const loginPath = guard === 'user' ? '/login' : `/${guard}/login`;
   return (
     <AuthCard title="Reset password" footer={<Link to={loginPath}>Back to sign in</Link>}>
+      {settings.screen_inbox && <Alert tone="warn">Email delivery isn’t switched on yet, so reset codes can’t be emailed. After requesting a code, <Link to="/contact">contact support</Link>; we’ll confirm your identity and give it to you.</Alert>}
       {step === 1 && (
         <form className="stack" onSubmit={async (e) => { e.preventDefault(); const em = new FormData(e.target).get('email'); if (await run(() => post(`/auth/${guard}/forgot`, { email: em }))) { setEmail(em); setStep(2); } }}>
           <p className="muted">Enter your account email and we'll send you a 6-digit reset code.</p>

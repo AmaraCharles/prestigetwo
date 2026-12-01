@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mail, MessageSquare, X, Copy, Check } from 'lucide-react';
 import { useApp } from './app.jsx';
+import { api, tokens } from './api.js';
 
 const codeOf = (text) => (String(text).match(/\b\d{6}\b/) || [])[0];
 
@@ -16,16 +17,26 @@ export function DevInbox() {
   const [copied, setCopied] = useState(null);
   const last = useRef(0);
   const loaded = useRef(false);
-  const enabled = !!settings?.dev_inbox;
+  const who = useRef(null);
+  const screen = !settings?.dev_inbox && !!settings?.screen_inbox; // live site: own messages only
+  const enabled = !!settings?.dev_inbox || screen;
 
   useEffect(() => {
     if (!enabled) return undefined;
     let stop = false;
     const poll = async () => {
       try {
-        const r = await fetch(`/api/dev/outbox?since=${last.current}`);
-        if (!r.ok) return;
-        const fresh = await r.json();
+        let fresh;
+        if (screen) {
+          const t = tokens.get('user');
+          if (t !== who.current) { who.current = t; last.current = 0; loaded.current = false; setMsgs([]); setOpen(false); } // account changed
+          if (!t) return; // signed-out visitors have no inbox
+          fresh = await api(`/user/inbox?since=${last.current}`);
+        } else {
+          const r = await fetch(`/api/dev/outbox?since=${last.current}`);
+          if (!r.ok) return;
+          fresh = await r.json();
+        }
         if (stop || !Array.isArray(fresh)) return;
         const firstLoad = !loaded.current;
         loaded.current = true;
@@ -37,11 +48,11 @@ export function DevInbox() {
       } catch { /* server restarting */ }
     };
     poll();
-    const id = setInterval(poll, 2500);
+    const id = setInterval(poll, screen ? 4000 : 2500);
     return () => { stop = true; clearInterval(id); };
-  }, [enabled]);
+  }, [enabled, screen]);
 
-  if (!enabled) return null;
+  if (!enabled || (screen && msgs.length === 0)) return null; // live: appears once a message arrives
   const copy = async (m, code) => {
     try { await navigator.clipboard.writeText(code); setCopied(m.id); setTimeout(() => setCopied(null), 1500); } catch { /* ignore */ }
   };
@@ -51,7 +62,7 @@ export function DevInbox() {
       {open && (
         <div className="dev-panel card" role="dialog" aria-label="Local inbox">
           <div className="dev-h">
-            <div><strong>Local inbox</strong><div className="muted small">Email isn’t set up, so messages appear here instead of being sent.</div></div>
+            <div><strong>{screen ? 'Your messages' : 'Local inbox'}</strong><div className="muted small">{screen ? 'Email delivery isn’t switched on yet, so your codes appear here.' : 'Email isn’t set up, so messages appear here instead of being sent.'}</div></div>
             <button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label="Close"><X size={18} /></button>
           </div>
           <div className="dev-list">

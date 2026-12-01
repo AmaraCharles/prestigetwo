@@ -13,6 +13,12 @@ function remember(channel, to, subject, text) {
 }
 export const devInboxEnabled = () => process.env.NODE_ENV !== 'production'
   && (settings().mail.driver !== 'smtp' || settings().sms.driver !== 'twilio');
+/**
+ * Live sites without email: each signed-in customer sees only their OWN undelivered
+ * messages on screen. Password-reset codes are never shown (anyone can request one).
+ */
+export const screenInboxEnabled = () => process.env.NODE_ENV === 'production'
+  && (settings().mail.driver !== 'smtp' || !settings().mail.host);
 
 const fill = (tpl, data) => String(tpl || '').replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k) => (data[k] ?? ''));
 

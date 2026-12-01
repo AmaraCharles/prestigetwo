@@ -114,5 +114,6 @@ export function publicSettings() {
     cookie_enabled: g.cookie_enabled, cookie_text: g.cookie_text, kyc_required: g.kyc_required,
     modules: s.modules, frontend: s.frontend,
     dev_inbox: process.env.NODE_ENV !== 'production' && (s.mail.driver !== 'smtp' || s.sms.driver !== 'twilio'),
+    screen_inbox: process.env.NODE_ENV === 'production' && (s.mail.driver !== 'smtp' || !s.mail.host),
   };
 }
