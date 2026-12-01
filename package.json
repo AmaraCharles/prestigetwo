@@ -1,0 +1,11 @@
+{
+  "name": "theprestigecrestbank",
+  "private": true,
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "dev": "node -e \"const {spawn}=require('child_process');const o={stdio:'inherit',shell:true};spawn('npm --prefix server run dev',o);spawn('npm --prefix client run dev',o);\"",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start",
+    "test": "npm --prefix server test"
+  }
+}
