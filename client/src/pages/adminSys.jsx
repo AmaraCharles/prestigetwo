@@ -238,10 +238,11 @@ export function Reports() {
   return (
     <div className="stack">
       <PageHeader title="Reports" />
-      <Tabs value={tab} onChange={setTab} tabs={[['transactions', 'Transaction log'], ['logins', 'Login history'], ['notifications', 'Notification history']]} />
+      <Tabs value={tab} onChange={setTab} tabs={[['transactions', 'Transaction log'], ['logins', 'Login history'], ['notifications', 'Notification history'], ['audit', 'Admin audit log']]} />
       {tab === 'transactions' && <TrxReport />}
       {tab === 'logins' && <LoginReport />}
       {tab === 'notifications' && <NotifReport />}
+      {tab === 'audit' && <AuditReport />}
     </div>
   );
 }
@@ -280,6 +281,23 @@ function LoginReport() {
         <Table rows={data?.data} columns={[{ label: 'Time', render: (r) => date(r.created_at) }, { label: 'User', render: (r) => <Link to={`/admin/users/${r.user_id}`}>@{r.username}</Link> }, { label: 'IP', key: 'ip' }, { label: 'Browser', key: 'browser' }, { label: 'OS', key: 'os' }]} />
         <Pager meta={data} onPage={(page) => set({ page })} />
       </Card>
+    </>
+  );
+}
+function AuditReport() {
+  const [q, set, qs] = useQuery();
+  const { data } = useFetch(`/admin/audit?${qs}`);
+  const [view, setView] = useState(null);
+  return (
+    <>
+      <Card><SearchBar q={q} set={set} placeholder="Path, e.g. /users/12/balance" /></Card>
+      <Card flush>
+        <Table rows={data?.data} onRow={setView} columns={[{ label: 'Time', render: (r) => date(r.created_at) }, { label: 'Admin', render: (r) => `@${r.admin_username}` }, { label: 'Action', render: (r) => <span className="mono small">{r.method} {r.path.replace('/api/admin', '')}</span> }, { label: 'IP', key: 'ip' }]} />
+        <Pager meta={data} onPage={(page) => set({ page })} />
+      </Card>
+      <Modal open={!!view} title={view ? `${view.method} ${view.path}` : ''} onClose={() => setView(null)} wide>
+        {view && <pre className="small" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{JSON.stringify(view.detail, null, 2)}</pre>}
+      </Modal>
     </>
   );
 }

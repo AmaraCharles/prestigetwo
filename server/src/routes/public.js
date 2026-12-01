@@ -4,7 +4,8 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { get, all, insert, run, update, tx } from '../db.js';
 import { settings, publicSettings } from '../settings.js';
-import { sign, userNeeds, rateLimit, publicUser, loadAdmin, loadStaff, readToken } from '../auth.js';
+import { authenticator } from 'otplib';
+import { sign, userNeeds, rateLimit, publicUser, loadAdmin, loadStaff, readToken, assertNotLocked, loginFailed, loginOk, revokeSessions } from '../auth.js';
 import { notify, sendEmail, adminAlert } from '../notify.js';
 import { credit } from '../ledger.js';
 import { newAccountNumber } from '../banking.js';
@@ -113,8 +114,10 @@ r.post('/auth/user/register', rateLimit(10), ah(async (req, res) => {
 
 r.post('/auth/user/login', rateLimit(10), ah(async (req, res) => {
   need(req.body, ['username', 'password']);
+  assertNotLocked('user', req.body.username);
   const u = get('SELECT * FROM users WHERE username = ? OR email = ?', req.body.username, req.body.username);
-  if (!u || !(await bcrypt.compare(String(req.body.password), u.password))) fail('Invalid username or password', 401);
+  if (!u || !(await bcrypt.compare(String(req.body.password), u.password))) { loginFailed('user', req.body.username); fail('Invalid username or password', 401); }
+  loginOk('user', req.body.username);
   if (!u.status) fail('Your account has been banned', 403, { code: 'BANNED', reason: u.ban_reason });
   recordLogin(req, u.id);
   res.ok({ token: sign('user', u.id), user: publicUser(u), needs: userNeeds(u) });
@@ -122,16 +125,24 @@ r.post('/auth/user/login', rateLimit(10), ah(async (req, res) => {
 
 r.post('/auth/admin/login', rateLimit(10), ah(async (req, res) => {
   need(req.body, ['username', 'password']);
+  assertNotLocked('admin', req.body.username);
   const a = get('SELECT * FROM admins WHERE username = ? OR email = ?', req.body.username, req.body.username);
-  if (!a || !(await bcrypt.compare(String(req.body.password), a.password))) fail('Invalid username or password', 401);
+  if (!a || !(await bcrypt.compare(String(req.body.password), a.password))) { loginFailed('admin', req.body.username); fail('Invalid username or password', 401); }
   if (!a.status) fail('This admin account is disabled', 403);
+  if (a.ts) {
+    if (!req.body.code) fail('Enter the 6-digit code from your authenticator app', 401, { code: 'TWO_FACTOR_REQUIRED' });
+    if (!authenticator.check(String(req.body.code), a.tsc || '')) { loginFailed('admin', req.body.username); fail('Invalid authenticator code', 401, { code: 'TWO_FACTOR_REQUIRED' }); }
+  }
+  loginOk('admin', req.body.username);
   res.ok({ token: sign('admin', a.id), admin: loadAdmin(a.id) });
 }));
 
 r.post('/auth/staff/login', rateLimit(10), ah(async (req, res) => {
   need(req.body, ['email', 'password']);
+  assertNotLocked('staff', req.body.email);
   const s = get('SELECT * FROM branch_staff WHERE email = ?', req.body.email);
-  if (!s || !(await bcrypt.compare(String(req.body.password), s.password))) fail('Invalid email or password', 401);
+  if (!s || !(await bcrypt.compare(String(req.body.password), s.password))) { loginFailed('staff', req.body.email); fail('Invalid email or password', 401); }
+  loginOk('staff', req.body.email);
   if (!s.status) fail('This staff account is disabled', 403);
   res.ok({ token: sign('staff', s.id), staff: loadStaff(s.id) });
 }));
@@ -180,6 +191,7 @@ r.post('/auth/:guard/reset', rateLimit(10), ah(async (req, res) => {
   run(`UPDATE ${table} SET password = ? WHERE email = ?`, hash, pr.email);
   run('DELETE FROM password_resets WHERE id = ?', pr.id);
   const acct = get(`SELECT * FROM ${table} WHERE email = ?`, pr.email);
+  if (acct) revokeSessions(req.params.guard, acct.id); // sign out every device
   if (req.params.guard === 'user') notify(acct, 'PASS_RESET_DONE', { time: now() });
   res.ok({ message: 'Password updated. You can now sign in.' });
 }));

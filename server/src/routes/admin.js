@@ -3,7 +3,9 @@ import bcrypt from 'bcryptjs';
 import fs from 'node:fs';
 import { get, all, insert, update, run, val, tx, paginate, where, db } from '../db.js';
 import { settings, saveSetting, DEFAULTS } from '../settings.js';
-import { auth, can, sign, loadAdmin, publicUser, PERMISSIONS } from '../auth.js';
+import { authenticator } from 'otplib';
+import QRCode from 'qrcode';
+import { auth, can, sign, loadAdmin, publicUser, PERMISSIONS, superOnly, revokeSessions } from '../auth.js';
 import { notify, sendEmail, sendSms } from '../notify.js';
 import { credit, debit } from '../ledger.js';
 import { completeDeposit, rejectDeposit, decideWithdrawal, decideTransfer, decideLoan, JOBS, runAllJobs } from '../banking.js';
@@ -15,6 +17,34 @@ import { ah, fail, need, amountIn, int, isEmail, fmt, now } from '../util.js';
 
 const r = Router();
 r.use(auth('admin'));
+
+// Audit trail: record every successful change an admin makes. Secrets are redacted.
+const SECRET_KEY = /pass|secret|token|key|tsc|code/i;
+const redact = (v, depth = 0) => {
+  if (depth > 3 || v === null || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.slice(0, 50).map((x) => redact(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET_KEY.test(k) ? '[redacted]' : redact(x, depth + 1)]));
+};
+r.use((req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD') return next();
+  res.on('finish', () => {
+    if (res.statusCode >= 400) return;
+    try {
+      const files = (req.files || []).map((f) => f.originalname);
+      const detail = JSON.stringify({ body: redact(req.body || {}), ...(files.length ? { files } : {}) }).slice(0, 4000);
+      insert('admin_audit', { admin_id: req.admin.id, admin_username: req.admin.username, method: req.method, path: req.originalUrl.slice(0, 300), detail, ip: req.ip });
+    } catch (e) { console.error('audit log failed', e); }
+  });
+  next();
+});
+
+r.get('/audit', can('reports'), (req, res) => {
+  const w = where([req.query.admin_id && ['admin_id = ?', int(req.query.admin_id)], req.query.search && ['path LIKE ?', `%${req.query.search}%`]]);
+  res.ok(paginate(`SELECT * FROM admin_audit${w.sql} ORDER BY id DESC`, w.params, req, 50));
+});
+
+// Managing admins and roles is reserved to super admins (prevents self-promotion).
+r.use(['/admins', '/roles', '/permissions'], superOnly);
 
 // ------------------------------------------------------------------ self
 r.get('/me', (req, res) => res.ok({
@@ -47,8 +77,32 @@ r.post('/password', ah(async (req, res) => {
   if (String(req.body.password).length < 8) fail('Password must be at least 8 characters');
   if (req.body.password !== req.body.password_confirmation) fail('Password confirmation does not match');
   update('admins', req.admin.id, { password: await bcrypt.hash(String(req.body.password), 10) });
-  res.ok({ message: 'Password changed' });
+  revokeSessions('admin', req.admin.id);
+  res.ok({ message: 'Password changed', token: sign('admin', req.admin.id) });
 }));
+
+// ------------------------------------------------------------------ own two-factor authentication
+r.get('/2fa', ah(async (req, res) => {
+  const a = get('SELECT username, ts, tsc FROM admins WHERE id = ?', req.admin.id);
+  if (a.ts) return res.ok({ enabled: true });
+  let secret = a.tsc;
+  if (!secret) { secret = authenticator.generateSecret(); update('admins', req.admin.id, { tsc: secret }); }
+  const uri = authenticator.keyuri(`admin:${a.username}`, settings().general.site_name, secret);
+  res.ok({ enabled: false, secret, qr: await QRCode.toDataURL(uri) });
+}));
+r.post('/2fa/enable', (req, res) => {
+  const a = get('SELECT tsc FROM admins WHERE id = ?', req.admin.id);
+  if (!a.tsc || !authenticator.check(String(req.body.code || ''), a.tsc)) fail('Invalid authenticator code');
+  update('admins', req.admin.id, { ts: 1 });
+  revokeSessions('admin', req.admin.id);
+  res.ok({ message: 'Two-factor authentication enabled', token: sign('admin', req.admin.id) });
+});
+r.post('/2fa/disable', (req, res) => {
+  const a = get('SELECT ts, tsc FROM admins WHERE id = ?', req.admin.id);
+  if (!a.ts || !authenticator.check(String(req.body.code || ''), a.tsc || '')) fail('Invalid authenticator code');
+  update('admins', req.admin.id, { ts: 0, tsc: null });
+  res.ok({ message: 'Two-factor authentication disabled' });
+});
 
 r.get('/notifications', (req, res) => res.ok(paginate('SELECT n.*, u.username FROM admin_notifications n LEFT JOIN users u ON u.id = n.user_id ORDER BY n.id DESC', [], req)));
 r.post('/notifications/read-all', (_req, res) => { run('UPDATE admin_notifications SET is_read = 1'); res.ok({ message: 'Done' }); });
@@ -425,7 +479,7 @@ const saveStaff = async (req, id) => {
     data.password = await bcrypt.hash(String(b.password), 10);
   }
   tx(() => {
-    if (id) update('branch_staff', id, data); else id = insert('branch_staff', data);
+    if (id) { update('branch_staff', id, data); if (b.password || !data.status) revokeSessions('staff', id); } else id = insert('branch_staff', data);
     run('DELETE FROM branch_staff_branches WHERE staff_id = ?', id);
     for (const bid of branchIds) insert('branch_staff_branches', { staff_id: id, branch_id: bid });
   });
@@ -436,7 +490,10 @@ r.put('/staff/:id', can('branch_staff'), ah(async (req, res) => {
   await saveStaff(req, int(req.params.id));
   res.ok({ message: 'Staff saved' });
 }));
-r.post('/staff/:id/login-as', can('branch_staff'), (req, res) => res.ok({ token: sign('staff', int(req.params.id)) }));
+r.post('/staff/:id/login-as', can('branch_staff'), (req, res) => {
+  if (!get('SELECT 1 FROM branch_staff WHERE id = ?', req.params.id)) fail('Not found', 404);
+  res.ok({ token: sign('staff', int(req.params.id), { imp: req.admin.id }) });
+});
 
 // ------------------------------------------------------------------ admins & roles
 r.get('/permissions', can('roles'), (_req, res) => res.ok(PERMISSIONS));
@@ -454,7 +511,7 @@ const saveAdmin = async (req, id) => {
   if (id === req.admin.id && (data.role_id !== req.admin.role_id || !data.status)) fail('You cannot change your own role or status');
   if (!id && String(b.password || '').length < 8) fail('Password must be at least 8 characters');
   if (b.password) data.password = await bcrypt.hash(String(b.password), 10);
-  if (id) update('admins', id, data); else insert('admins', data);
+  if (id) { update('admins', id, data); if (b.password || !data.status) revokeSessions('admin', id); } else insert('admins', data);
 };
 r.post('/admins', can('admins'), ah(async (req, res) => { await saveAdmin(req); res.ok({ message: 'Admin created' }); }));
 r.put('/admins/:id', can('admins'), ah(async (req, res) => { await saveAdmin(req, int(req.params.id)); res.ok({ message: 'Admin saved' }); }));

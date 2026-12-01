@@ -42,6 +42,8 @@ https://github.com/<MY-USERNAME>/theprestigecrestbank and push. Ask me before pu
 
 ## Phase 3: Pre-launch security pass
 
+> **Done on 2026-12-01.** Fixed: admins could promote themselves to super admin; no admin 2FA; sessions survived password changes; "login as" could move money; no per-account lockout; staff could open any customer's documents; missing security headers (CSP, HSTS, framing); no admin audit log; no health check. Re-run Prompt 3a after any big change.
+
 ```
 Prompt 3a — Security review
 Do a security review of this whole codebase as if it is about to go live as a banking app.
@@ -152,7 +154,8 @@ Also write the exact steps to restore from a backup, and test a restore.
 
 - [ ] Register a brand-new customer account end to end: email code, KYC, approve in admin.
 - [ ] Make a small real deposit and withdrawal, plus a transfer between two test accounts with OTP.
-- [ ] Turn on 2FA for every admin account (Profile → Two-factor).
+- [ ] Turn on 2FA for every admin account (Admin → My profile → Authenticator app).
+- [ ] Open Admin → Reports → Admin audit log and check your test actions appear there.
 - [ ] Confirm `/admin/login` uses a strong password and that no `admin12345` or `demo` accounts exist.
 - [ ] Download a backup and confirm it opens.
 

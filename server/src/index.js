@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
-import { ROOT } from './db.js';
+import { ROOT, get } from './db.js';
 import { settings } from './settings.js';
 import { HttpError, serialize } from './util.js';
 import { startScheduler } from './banking.js';
@@ -24,9 +24,14 @@ app.use(cors({ origin: process.env.CLIENT_URL || true }));
 const keepRaw = (req, _res, buf) => { req.rawBody = buf.toString('utf8'); };
 app.use(express.json({ limit: '1mb', verify: keepRaw }));
 app.use(express.urlencoded({ extended: false, limit: '1mb', verify: keepRaw }));
+const PROD = process.env.NODE_ENV === 'production';
 app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(self)');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  if (PROD) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   res.ok = (data) => res.json(serialize(data));
   next();
 });
@@ -44,6 +49,7 @@ app.get('/api/dev/outbox', (req, res, next) => {
   const since = Number(req.query.since) || 0;
   res.ok(devOutbox.filter((m) => m.id > since));
 });
+app.get('/api/health', (_req, res) => res.json({ ok: true }));
 app.use('/api', ipnRoutes);
 app.use('/api', publicRoutes);
 app.use('/api/user', userRoutes);
@@ -53,7 +59,23 @@ app.use('/api', (_req, _res, next) => next(new HttpError(404, 'Endpoint not foun
 
 // Serve the built React app in production.
 const dist = path.resolve(ROOT, '..', 'client', 'dist');
+/** Content-Security-Policy for the web app. Card payments (NMI Collect.js) load from the gateway's host. */
+function csp() {
+  const extra = new Set(['https://secure.nmi.com']);
+  try {
+    const url = get("SELECT credentials FROM gateways WHERE code = 'nmi'")?.credentials?.gateway_url;
+    if (url) extra.add(new URL(url).origin);
+  } catch { /* ignore bad URL */ }
+  const ext = [...extra].join(' ');
+  return [
+    "default-src 'self'", `script-src 'self' ${ext}`, `frame-src 'self' ${ext}`, `connect-src 'self' ${ext}`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https:", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'none'",
+    "form-action 'self' https:", ...(PROD ? ['upgrade-insecure-requests'] : []),
+  ].join('; ');
+}
 if (fs.existsSync(dist)) {
+  app.use((req, res, next) => { if (!req.path.startsWith('/api/')) res.setHeader('Content-Security-Policy', csp()); next(); });
   app.use(express.static(dist));
   app.get('*', (_req, res) => res.sendFile(path.join(dist, 'index.html')));
 }

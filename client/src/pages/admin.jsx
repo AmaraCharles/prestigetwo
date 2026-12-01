@@ -8,7 +8,7 @@ import {
   Button, Card, Stat, PageHeader, Money, Table, Pager, Field, Input, Select, Textarea, Check, Alert, Status, Detail,
   Modal, Tabs, date, ago, humanize, SearchBar, PromptModal, BarChart, useMoney,
 } from '../ui.jsx';
-import { ChangePassword } from './user.jsx';
+import { ChangePassword, TwoFactor } from './user.jsx';
 
 export const canDo = (me, perm) => me.admin.perms.includes('*') || me.admin.perms.includes(perm);
 
@@ -302,6 +302,7 @@ export function AdminProfile() {
         </Card>
         <ChangePassword path="/admin/password" />
       </div>
+      <TwoFactor guard="admin" />
     </div>
   );
 }

@@ -300,6 +300,7 @@ export function Login({ guard = 'user' }) {
   const nav = useNavigate();
   const loc = useLocation();
   const [banned, setBanned] = useState(null);
+  const [needCode, setNeedCode] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
     setBanned(null);
@@ -309,6 +310,7 @@ export function Login({ guard = 'user' }) {
       nav(loc.state?.from || cfg.home, { replace: true });
     } catch (err) {
       if (err.data?.code === 'BANNED') setBanned(err.data.reason || 'No reason provided');
+      else if (err.data?.code === 'TWO_FACTOR_REQUIRED' && !needCode) setNeedCode(true);
       else run(() => Promise.reject(err));
     }
   };
@@ -319,6 +321,7 @@ export function Login({ guard = 'user' }) {
       <form className="stack" onSubmit={submit}>
         <Field label={cfg.label} required><Input name={cfg.field} required autoComplete="username" /></Field>
         <Field label="Password" required><Input name="password" type="password" required autoComplete="current-password" /></Field>
+        {needCode && <Field label="Authenticator code" required><Input name="code" className="input otp-input" inputMode="numeric" maxLength={6} autoComplete="one-time-code" autoFocus required /></Field>}
         <div className="row between"><span /><Link to={`/forgot/${guard}`}>Forgot password?</Link></div>
         <Button type="submit" block loading={busy}>Sign in</Button>
       </form>

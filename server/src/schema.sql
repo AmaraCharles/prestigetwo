@@ -475,3 +475,16 @@ CREATE TABLE IF NOT EXISTS cron_logs (
   started_at TEXT NOT NULL,
   finished_at TEXT
 );
+
+-- Every successful admin write (who did what, to what, from where). Secrets are redacted.
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_id INTEGER,
+  admin_username TEXT,
+  method TEXT NOT NULL,
+  path TEXT NOT NULL,
+  detail TEXT,
+  ip TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_admin ON admin_audit(admin_id, id);

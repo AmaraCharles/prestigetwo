@@ -23,13 +23,19 @@ export function saveFile(file, ownerType, ownerId, allowed = 'jpg,jpeg,png,pdf')
   return name;
 }
 
-/** Can this token principal read this file? Admins/staff: yes. Users: own files only. Public files: everyone. */
+/** Can this token principal read this file? Admins: yes. Staff: their branches' customers. Users: own files only. Public files: everyone. */
 export function canRead(name, principal) {
   const f = get('SELECT * FROM files WHERE name = ?', name);
   if (!f) return null;
   if (f.owner_type === 'public') return f;
   if (!principal) return null;
-  if (principal.g === 'admin' || principal.g === 'staff') return f;
+  if (principal.g === 'admin') return f;
+  if (principal.g === 'staff') {
+    // Staff only see documents of customers in their own branches.
+    if (f.owner_type !== 'user') return null;
+    const ok = get(`SELECT 1 FROM users u WHERE u.id = ? AND (u.branch_staff_id = ? OR u.branch_id IN (SELECT branch_id FROM branch_staff_branches WHERE staff_id = ?))`, f.owner_id, principal.sub, principal.sub);
+    return ok ? f : null;
+  }
   if (principal.g === 'user' && f.owner_type === 'user' && f.owner_id === principal.sub) return f;
   return null;
 }

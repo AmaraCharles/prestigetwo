@@ -13,6 +13,19 @@ export const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 db.exec(fs.readFileSync(path.join(here, 'schema.sql'), 'utf8'));
 
+// Additive migrations for databases created before these columns existed.
+const MIGRATIONS = [
+  ['admins', 'ts', 'INTEGER NOT NULL DEFAULT 0'], // 2FA enabled
+  ['admins', 'tsc', 'TEXT'], // 2FA secret
+  ['admins', 'tokens_after', 'INTEGER NOT NULL DEFAULT 0'], // unix seconds; older sessions are revoked
+  ['users', 'tokens_after', 'INTEGER NOT NULL DEFAULT 0'],
+  ['branch_staff', 'tokens_after', 'INTEGER NOT NULL DEFAULT 0'],
+];
+for (const [table, col, def] of MIGRATIONS) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+
 // Columns stored as JSON text, parsed automatically on read.
 const JSON_COLS = new Set(['form', 'detail', 'credentials', 'permissions', 'kyc_data', 'translations', 'attachments', 'shortcodes', 'payload', 'value']);
 

@@ -5,7 +5,7 @@ import { authenticator } from 'otplib';
 import QRCode from 'qrcode';
 import { get, all, insert, update, run, val, tx, paginate, where } from '../db.js';
 import { settings } from '../settings.js';
-import { auth, userNeeds, publicUser, sign, kycDone, moduleOn, rateLimit } from '../auth.js';
+import { auth, userNeeds, publicUser, sign, kycDone, moduleOn, rateLimit, revokeSessions } from '../auth.js';
 import { notify, adminAlert } from '../notify.js';
 import { withOtp, verifyOtp, resendOtp, otpMethods } from '../otp.js';
 import { multipart, saveFile } from '../files.js';
@@ -169,7 +169,8 @@ r.post('/password', ah(async (req, res) => {
   if (String(req.body.password).length < 8) fail('Password must be at least 8 characters');
   if (req.body.password !== req.body.password_confirmation) fail('Password confirmation does not match');
   update('users', req.user.id, { password: await bcrypt.hash(String(req.body.password), 10) });
-  res.ok({ message: 'Password changed' });
+  revokeSessions('user', req.user.id); // other devices are signed out; this one gets a fresh token
+  res.ok({ message: 'Password changed', token: sign('user', req.user.id, { tv: true }) });
 }));
 
 r.get('/2fa', ah(async (req, res) => {
@@ -190,7 +191,8 @@ r.post('/2fa/enable', (req, res) => {
 r.post('/2fa/disable', (req, res) => {
   if (!req.user.ts || !authenticator.check(String(req.body.code || ''), req.user.tsc)) fail('Invalid authenticator code');
   update('users', req.user.id, { ts: 0, tsc: null });
-  res.ok({ message: 'Two-factor authentication disabled' });
+  revokeSessions('user', req.user.id);
+  res.ok({ message: 'Two-factor authentication disabled', token: sign('user', req.user.id) });
 });
 
 r.get('/logins', (req, res) => {

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { get, all, insert, update, val, tx, paginate, where } from '../db.js';
-import { auth, loadStaff, moduleOn } from '../auth.js';
+import { auth, loadStaff, moduleOn, revokeSessions, sign } from '../auth.js';
 import { notify } from '../notify.js';
 import { credit, debit } from '../ledger.js';
 import { newAccountNumber } from '../banking.js';
@@ -54,7 +54,8 @@ r.post('/password', ah(async (req, res) => {
   if (String(req.body.password).length < 8) fail('Password must be at least 8 characters');
   if (req.body.password !== req.body.password_confirmation) fail('Password confirmation does not match');
   update('branch_staff', req.staff.id, { password: await bcrypt.hash(String(req.body.password), 10) });
-  res.ok({ message: 'Password changed' });
+  revokeSessions('staff', req.staff.id);
+  res.ok({ message: 'Password changed', token: sign('staff', req.staff.id) });
 }));
 
 // ------------------------------------------------ accounts

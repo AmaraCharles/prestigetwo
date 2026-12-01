@@ -219,6 +219,69 @@ test('role permissions restrict admin areas', async () => {
   assert.equal(denied.status, 403);
 });
 
+// ---------------------------------------------------------------- security hardening
+const { authenticator } = await import('otplib');
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('only super admins can manage admins and roles', async () => {
+  const role = await ok('POST', '/admin/roles', admin, { name: 'HR', permissions: ['admins', 'roles'] });
+  const roleId = role.id ?? (await ok('GET', '/admin/roles', admin)).find((r) => r.name === 'HR').id;
+  await ok('POST', '/admin/admins', admin, { name: 'Eve', email: 'eve@x.io', username: 'eve', password: 'password1', role_id: roleId });
+  const eve = (await ok('POST', '/auth/admin/login', null, { username: 'eve', password: 'password1' })).token;
+  assert.equal((await call('POST', '/admin/admins', eve, { name: 'Boss', email: 'boss@x.io', username: 'boss', password: 'password1' })).status, 403);
+  assert.equal((await call('PUT', `/admin/roles/${roleId}`, eve, { name: 'HR', permissions: ['users'] })).status, 403);
+  assert.equal((await call('PUT', '/admin/admins/1', eve, { name: 'x', email: 'evil@x.io', username: 'admin', password: 'hijacked123' })).status, 403);
+});
+
+test('admin actions are audited with secrets redacted', async () => {
+  const uid = get("SELECT id FROM users WHERE username = 'jamie'").id;
+  await ok('POST', `/admin/users/${uid}/balance`, admin, { amount: 1, type: 'add', remark: 'audit test' });
+  await ok('POST', `/admin/users/${uid}/balance`, admin, { amount: 1, type: 'sub', remark: 'audit test' });
+  const log = (await ok('GET', '/admin/audit', admin)).data;
+  const entry = log.find((l) => l.path === `/api/admin/users/${uid}/balance`);
+  assert.equal(entry.admin_username, 'admin');
+  assert.equal(entry.detail.body.remark, 'audit test');
+  const created = log.find((l) => l.path === '/api/admin/admins' && l.detail.body.username === 'eve');
+  assert.equal(created.detail.body.password, '[redacted]');
+});
+
+test('"login as user" is read-only', async () => {
+  const uid = get("SELECT id FROM users WHERE username = 'demo'").id;
+  const imp = (await ok('POST', `/admin/users/${uid}/login-as`, admin)).token;
+  await ok('GET', '/user/dashboard', imp);
+  const r = await call('POST', '/user/transfer/own', imp, { account_number: '1000000002', amount: 1 });
+  assert.equal(r.status, 403);
+});
+
+test('password change signs out other sessions; admin 2FA is enforced at login', async () => {
+  await ok('POST', '/admin/admins', admin, { name: 'Pat', email: 'pat@x.io', username: 'pat', password: 'password1' });
+  const old = (await ok('POST', '/auth/admin/login', null, { username: 'pat', password: 'password1' })).token;
+  await pause(1100); // revocation has one-second resolution
+  const { token } = await ok('POST', '/admin/password', old, { current_password: 'password1', password: 'password2', password_confirmation: 'password2' });
+  assert.equal((await call('GET', '/admin/me', old)).status, 401);
+  await ok('GET', '/admin/me', token);
+
+  const { secret } = await ok('GET', '/admin/2fa', token);
+  const after = (await ok('POST', '/admin/2fa/enable', token, { code: authenticator.generate(secret) })).token;
+  await ok('GET', '/admin/me', after);
+  const noCode = await call('POST', '/auth/admin/login', null, { username: 'pat', password: 'password2' });
+  assert.equal(noCode.status, 401);
+  assert.equal(noCode.data.code, 'TWO_FACTOR_REQUIRED');
+  await ok('POST', '/auth/admin/login', null, { username: 'pat', password: 'password2', code: authenticator.generate(secret) });
+});
+
+test('repeated failed logins lock the account', async () => {
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await call('POST', '/auth/staff/login', null, { email: 'officer@theprestigecrestbank.local', password: 'nope' })).status, 401);
+  }
+  const locked = await call('POST', '/auth/staff/login', null, { email: 'officer@theprestigecrestbank.local', password: 'staff12345' });
+  assert.equal(locked.status, 429);
+});
+
+test('health check responds', async () => {
+  assert.deepEqual(await ok('GET', '/health'), { ok: true });
+});
+
 // ---------------------------------------------------------------- payment webhooks (offline)
 const crypto = await import('node:crypto');
 const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');

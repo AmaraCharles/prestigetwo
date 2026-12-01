@@ -353,7 +353,7 @@ export function ChangePassword({ path }) {
   const [run, busy] = useAction();
   return (
     <Card title="Change password">
-      <form className="stack" style={{ maxWidth: 420 }} onSubmit={async (e) => { e.preventDefault(); const f = e.target; if (await run(() => post(path, formBody(f)))) f.reset(); }}>
+      <form className="stack" style={{ maxWidth: 420 }} onSubmit={async (e) => { e.preventDefault(); const f = e.target; const r = await run(() => post(path, formBody(f))); if (r) { if (r.token) tokens.set(path.split('/')[1], r.token); f.reset(); } }}>
         <Field label="Current password" required><Input name="current_password" type="password" required /></Field>
         <Field label="New password" required><Input name="password" type="password" minLength={8} required /></Field>
         <Field label="Confirm new password" required><Input name="password_confirmation" type="password" minLength={8} required /></Field>
@@ -363,15 +363,15 @@ export function ChangePassword({ path }) {
   );
 }
 
-function TwoFactor() {
-  const { data, reload } = useFetch('/user/2fa');
+export function TwoFactor({ guard = 'user' }) {
+  const { data, reload } = useFetch(`/${guard}/2fa`);
   const { reload: reloadMe } = useSession();
   const [run, busy] = useAction();
   if (!data) return <p className="muted">Loading…</p>;
   const submit = (action) => async (e) => {
     e.preventDefault();
-    const r = await run(() => post(`/user/2fa/${action}`, { code: new FormData(e.target).get('code') }));
-    if (r) { if (r.token) tokens.set('user', r.token); reload(); reloadMe(); }
+    const r = await run(() => post(`/${guard}/2fa/${action}`, { code: new FormData(e.target).get('code') }));
+    if (r) { if (r.token) tokens.set(guard, r.token); reload(); reloadMe(); }
   };
   return (
     <Card title="Authenticator app">
