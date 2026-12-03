@@ -5,7 +5,8 @@ import './styles.css';
 import { AppProvider } from './app.jsx';
 import { DevInbox } from './devInbox.jsx';
 import { UserArea, AdminArea, StaffArea } from './layout.jsx';
-import { PublicLayout, Home, Plans, CmsPage, Branches, Contact, Login, Register, Forgot } from './pages/public.jsx';
+import { PublicLayout, Home, Login, Register, Forgot } from './pages/public.jsx';
+import { Plans, CmsPage, Branches, Contact } from './pages/publicPages.jsx';
 import { UserLayout, Dashboard, Transactions, Authorize, Profile, Security, Kyc, Notifications, Referrals } from './pages/user.jsx';
 import {
   Deposit, DepositManual, DemoPay, DepositCallback, CryptoPay, CardPay, DepositHistory, Withdraw, WithdrawHistory, Beneficiaries, OwnTransfer,

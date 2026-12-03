@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  ArrowRight, Building2, HandCoins, Headset, Landmark, Mail, MapPin, Menu, Phone, PiggyBank, ShieldCheck, X, Zap,
+  ArrowRight, Building2, Check as CheckIcon, HandCoins, Headset, Landmark, Mail, MapPin, Menu, Phone, PiggyBank, ShieldCheck, X, Zap,
 } from 'lucide-react';
 import { Link, NavLink, Outlet, useNavigate, useParams, useSearchParams, useLocation } from 'react-router-dom';
 import { useApp, useFetch, useAction } from '../app.jsx';
@@ -66,6 +66,14 @@ export function PublicLayout() {
           <div>
             <Link to="/" className="pub-brand"><Logo size={46} /><span><span className="name">{settings.site_name}</span>{fe.tagline && <em>{fe.tagline}</em>}</span></Link>
             <p className="footer-text">{fe.footer_text}</p>
+          </div>
+          <div className="footer-col">
+            <strong>{t('Explore')}</strong>
+            <Link to="/plans">{t('Products & rates')}</Link>
+            {settings.modules.branch && <Link to="/branches">{t('Branches')}</Link>}
+            {settings.pages.filter((p) => p.in_menu).map((p) => <Link key={p.slug} to={`/p/${p.slug}`}>{p.title}</Link>)}
+            <Link to="/contact">{t('Help & Support')}</Link>
+            <Link to="/login">{t('Online banking login')}</Link>
           </div>
           <div className="footer-col">
             <strong>{t('Contact')}</strong>
@@ -161,112 +169,45 @@ export function Home() {
   );
 }
 
-export function DpsPlanCard({ p, action }) {
+function PlanShell({ name, kicker, featured, figure, figureNote, items, note, action }) {
   return (
-    <div className="card plan">
-      <h3>{p.name}</h3>
-      <div className="big"><Money value={p.per_installment} /></div>
-      <div className="muted small">every {p.installment_interval} days × {p.total_installment} installments</div>
-      <div><strong>{p.interest_rate}%</strong> interest at maturity</div>
-      <div className="muted small">Total deposit <Money value={p.per_installment * p.total_installment} /> → receive <Money value={p.per_installment * p.total_installment * (1 + p.interest_rate / 100)} /></div>
-      {action}
-    </div>
-  );
-}
-export function FdrPlanCard({ p, action }) {
-  return (
-    <div className="card plan">
-      <h3>{p.name}</h3>
-      <div className="big">{p.interest_rate}%</div>
-      <div className="muted small">interest every {p.installment_interval} days</div>
-      <div>Locked for <strong>{p.locked_days} days</strong></div>
-      <div className="muted small"><Money value={p.min_amount} /> – <Money value={p.max_amount} /></div>
-      {action}
-    </div>
-  );
-}
-export function LoanPlanCard({ p, action }) {
-  return (
-    <div className="card plan">
-      <h3>{p.name}</h3>
-      <div className="big"><Money value={p.min_amount} /> – <Money value={p.max_amount} /></div>
-      <div>{p.total_installment} installments of <strong>{p.installment_percent}%</strong> every {p.installment_interval} days</div>
-      <div className="muted small">Total repayable: {(p.installment_percent * p.total_installment).toFixed(2)}% of the loan</div>
-      {p.instructions && <div className="muted small">{p.instructions}</div>}
-      {action}
+    <div className={`card plan${featured ? ' featured' : ''}`}>
+      {featured && <span className="plan-flag">Most popular</span>}
+      <div className="plan-kicker">{kicker}</div>
+      <h3>{name}</h3>
+      <div className="plan-figure"><div className="big">{figure}</div><div className="muted small">{figureNote}</div></div>
+      <ul className="plan-list">{items.filter(Boolean).map((x, i) => <li key={i}><CheckIcon size={16} /><span>{x}</span></li>)}</ul>
+      {note && <div className="plan-note">{note}</div>}
+      {action && <div className="plan-action">{action}</div>}
     </div>
   );
 }
 
-export function Plans() {
-  const { settings } = useApp();
-  const { data } = useFetch('/public/plans');
-  if (!data) return <div className="wrap section muted">Loading…</div>;
-  const m = settings.modules;
+export function DpsPlanCard({ p, action, featured }) {
+  const total = p.per_installment * p.total_installment;
   return (
-    <div className="wrap section stack">
-      {m.dps && <><h2>DPS savings plans</h2><div className="grid g3">{data.dps.map((p) => <DpsPlanCard key={p.id} p={p} />)}</div></>}
-      {m.fdr && <><h2>Fixed deposits (FDR)</h2><div className="grid g3">{data.fdr.map((p) => <FdrPlanCard key={p.id} p={p} />)}</div></>}
-      {m.loan && <><h2>Loans</h2><div className="grid g3">{data.loan.map((p) => <LoanPlanCard key={p.id} p={p} />)}</div></>}
-    </div>
+    <PlanShell name={p.name} kicker="Savings plan" featured={featured} action={action}
+      figure={<>{p.interest_rate}<small>%</small></>} figureNote="interest at maturity"
+      items={[<><Money value={p.per_installment} /> every {p.installment_interval} days</>, <>{p.total_installment} installments in total</>,
+        <>You deposit <Money value={total} /></>, <>You receive <strong><Money value={total * (1 + p.interest_rate / 100)} /></strong></>]} />
   );
 }
-
-export function CmsPage() {
-  const { slug } = useParams();
-  const { data, error } = useFetch(`/public/pages/${slug}`);
-  if (error) return <div className="wrap section"><Empty>Page not found</Empty></div>;
-  if (!data) return <div className="wrap section muted">Loading…</div>;
+export function FdrPlanCard({ p, action, featured }) {
   return (
-    <div className="wrap section" style={{ maxWidth: 820 }}>
-      <h1>{data.title}</h1>
-      {data.content.split(/\n{2,}/).map((para, i) => <p key={i} style={{ whiteSpace: 'pre-line' }}>{para}</p>)}
-    </div>
+    <PlanShell name={p.name} kicker="Fixed deposit" featured={featured} action={action}
+      figure={<>{p.interest_rate}<small>%</small></>} figureNote={`interest every ${p.installment_interval} days`}
+      items={[<>Term: <strong>{p.locked_days} days</strong></>, <>Deposit <Money value={p.min_amount} /> – <Money value={p.max_amount} /></>,
+        'Interest paid straight to your balance', 'Deposit returned when you close after the term']} />
   );
 }
-
-export function Branches() {
-  const { data } = useFetch('/public/branches');
+export function LoanPlanCard({ p, action, featured }) {
   return (
-    <div className="wrap section">
-      <h2>Our branches</h2>
-      <div className="grid g3">
-        {(data || []).map((b) => (
-          <div className="card card-b" key={b.id}>
-            <h3>{b.name} <span className="badge">{b.code}</span></h3>
-            <p className="muted">{b.address}</p>
-            <div className="small">{b.mobile} · {b.email}</div>
-            <div className="small muted">Routing {b.routing_number} · SWIFT {b.swift_code}</div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export function Contact() {
-  const { settings } = useApp();
-  const [run, busy] = useAction();
-  const fe = settings.frontend;
-  return (
-    <div className="wrap section grid g2">
-      <div>
-        <h2>Get in touch</h2>
-        <p className="muted">Have a question about your account or our products? Send us a message and our team will reply by email.</p>
-        <p>{fe.contact_email}<br />{fe.contact_phone}<br />{fe.contact_address}</p>
-      </div>
-      <Card>
-        <form className="stack" onSubmit={async (e) => { e.preventDefault(); const f = e.target; if (await run(() => post('/public/contact', formBody(f)))) f.reset(); }}>
-          <div className="form-grid">
-            <Field label="Name" required><Input name="name" required /></Field>
-            <Field label="Email" required><Input name="email" type="email" required /></Field>
-            <Field label="Subject" required full><Input name="subject" required /></Field>
-            <Field label="Message" required full><Textarea name="message" required /></Field>
-          </div>
-          <Button type="submit" loading={busy}>Send message</Button>
-        </form>
-      </Card>
-    </div>
+    <PlanShell name={p.name} kicker="Loan" featured={featured} action={action}
+      figure={<>{p.total_installment}<small> payments</small></>} figureNote={`of ${p.installment_percent}% each, every ${p.installment_interval} days`}
+      items={[<>Borrow <Money value={p.min_amount} /> – <Money value={p.max_amount} /></>,
+        <>Total repayable: <strong>{(p.installment_percent * p.total_installment).toFixed(2)}%</strong> of the loan</>,
+        !p.instructions && 'Repaid automatically from your balance']}
+      note={p.instructions} />
   );
 }
 
