@@ -425,16 +425,19 @@ export function Contact() {
 
 // ------------------------------------------------------------------ content pages (About, Privacy, Terms…)
 /** Tiny, safe formatter for admin-written pages: "## Heading", "- item" lists, paragraphs. Rendered as text, never HTML. */
+const isItem = (l) => /^\s*[-*•]\s+/.test(l);
+function renderLines(lines, key) {
+  if (!lines.length) return null;
+  if (lines.every(isItem)) return <ul key={key}>{lines.map((l, j) => <li key={j}>{l.replace(/^\s*[-*•]\s+/, '')}</li>)}</ul>;
+  return <p key={key} style={{ whiteSpace: 'pre-line' }}>{lines.join('\n')}</p>;
+}
 function renderContent(text) {
-  return String(text || '').split(/\n{2,}/).map((block, i) => {
-    const lines = block.split('\n');
-    if (/^#{2,3}\s/.test(lines[0])) {
-      const h = lines[0].replace(/^#+\s*/, '');
-      const rest = lines.slice(1).join('\n').trim();
-      return <div key={i}><h2 className="serif">{h}</h2>{rest && <p>{rest}</p>}</div>;
+  return String(text || '').replace(/\r/g, '').split(/\n{2,}/).map((block, i) => {
+    const lines = block.split('\n').filter((l) => l.trim());
+    if (/^#{2,3}\s/.test(lines[0] || '')) {
+      return <div key={i}><h2 className="serif">{lines[0].replace(/^#+\s*/, '')}</h2>{renderLines(lines.slice(1), 'b')}</div>;
     }
-    if (lines.every((l) => /^\s*[-*•]\s+/.test(l))) return <ul key={i}>{lines.map((l, j) => <li key={j}>{l.replace(/^\s*[-*•]\s+/, '')}</li>)}</ul>;
-    return <p key={i} style={{ whiteSpace: 'pre-line' }}>{block}</p>;
+    return renderLines(lines, i);
   });
 }
 
